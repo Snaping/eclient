@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EClient - 邮件客户端</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar">
+      <div class="sidebar-header">
+        <h1>📧 EClient</h1>
+      </div>
+      <div class="sidebar-actions">
+        <button id="btn-compose" class="btn btn-primary btn-block">✉ 写邮件</button>
+      </div>
+      <div class="sidebar-section">
+        <h3 class="sidebar-title">文件夹</h3>
+        <ul id="folder-list" class="nav-list">
+          <li class="nav-item active" data-folder="inbox">
+            <span class="nav-icon">📥</span>
+            <span class="nav-label">收件箱</span>
+            <span class="nav-badge" id="badge-inbox"></span>
+          </li>
+          <li class="nav-item" data-folder="sent">
+            <span class="nav-icon">📤</span>
+            <span class="nav-label">已发送</span>
+            <span class="nav-badge" id="badge-sent"></span>
+          </li>
+          <li class="nav-item" data-folder="trash">
+            <span class="nav-icon">🗑️</span>
+            <span class="nav-label">垃圾箱</span>
+            <span class="nav-badge" id="badge-trash"></span>
+          </li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <h3 class="sidebar-title">账户</h3>
+        <ul id="account-list" class="nav-list"></ul>
+        <button id="btn-add-account" class="btn btn-link">+ 添加账户</button>
+      </div>
+      <div class="sidebar-footer">
+        <button id="btn-settings" class="btn btn-icon" title="设置">⚙️</button>
+        <button id="btn-sync" class="btn btn-icon" title="同步邮件">🔄</button>
+      </div>
+    </aside>
+
+    <main id="main-content">
+      <div id="toolbar" class="toolbar">
+        <div class="toolbar-left">
+          <button id="btn-back" class="btn btn-icon hidden" title="返回">←</button>
+          <h2 id="toolbar-title">收件箱</h2>
+        </div>
+        <div class="toolbar-center">
+          <div class="search-bar">
+            <input type="text" id="search-input" placeholder="搜索发件人、主题..." />
+            <input type="date" id="search-date-from" title="开始日期" />
+            <input type="date" id="search-date-to" title="结束日期" />
+            <button id="btn-search" class="btn btn-sm">搜索</button>
+            <button id="btn-search-clear" class="btn btn-sm btn-secondary">清除</button>
+          </div>
+        </div>
+        <div class="toolbar-right">
+          <span id="sync-status" class="sync-status"></span>
+        </div>
+      </div>
+
+      <div id="email-list-view" class="view">
+        <div id="email-list" class="email-list"></div>
+        <div id="email-list-empty" class="empty-state hidden">
+          <div class="empty-icon">📭</div>
+          <p>暂无邮件</p>
+        </div>
+        <div id="pagination" class="pagination"></div>
+      </div>
+
+      <div id="email-detail-view" class="view hidden">
+        <div id="email-detail" class="email-detail"></div>
+      </div>
+
+      <div id="search-results-view" class="view hidden">
+        <div id="search-results" class="email-list"></div>
+        <div id="search-empty" class="empty-state hidden">
+          <div class="empty-icon">🔍</div>
+          <p>未找到匹配的邮件</p>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div id="compose-modal" class="modal hidden">
+    <div class="modal-overlay"></div>
+    <div class="modal-content modal-lg">
+      <div class="modal-header">
+        <h3>写邮件</h3>
+        <button class="btn btn-icon modal-close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>发件账户</label>
+          <select id="compose-account" class="form-control"></select>
+        </div>
+        <div class="form-group">
+          <label>收件人</label>
+          <input type="text" id="compose-to" class="form-control" placeholder="recipient@example.com" />
+        </div>
+        <div class="form-group collapsible">
+          <div class="collapsible-header" id="toggle-cc-bcc">
+            <span>抄送 / 密送</span>
+            <span class="collapsible-arrow">▼</span>
+          </div>
+          <div class="collapsible-body hidden" id="cc-bcc-fields">
+            <div class="form-group">
+              <label>抄送</label>
+              <input type="text" id="compose-cc" class="form-control" placeholder="cc@example.com" />
+            </div>
+            <div class="form-group">
+              <label>密送</label>
+              <input type="text" id="compose-bcc" class="form-control" placeholder="bcc@example.com" />
+            </div>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>主题</label>
+          <input type="text" id="compose-subject" class="form-control" placeholder="邮件主题" />
+        </div>
+        <div class="form-group">
+          <label>正文</label>
+          <div class="editor-toolbar">
+            <button class="btn btn-sm" onclick="execFormat('bold')" title="加粗"><b>B</b></button>
+            <button class="btn btn-sm" onclick="execFormat('italic')" title="斜体"><i>I</i></button>
+            <button class="btn btn-sm" onclick="execFormat('underline')" title="下划线"><u>U</u></button>
+            <button class="btn btn-sm" onclick="execFormat('strikeThrough')" title="删除线"><s>S</s></button>
+            <span class="separator">|</span>
+            <button class="btn btn-sm" onclick="execFormat('insertOrderedList')" title="有序列表">1.</button>
+            <button class="btn btn-sm" onclick="execFormat('insertUnorderedList')" title="无序列表">•</button>
+            <span class="separator">|</span>
+            <button class="btn btn-sm" onclick="insertLink()" title="插入链接">🔗</button>
+          </div>
+          <div id="compose-body" class="form-control editor" contenteditable="true"></div>
+        </div>
+        <div class="form-group">
+          <label>附件</label>
+          <div id="compose-attachments" class="attachment-list"></div>
+          <button id="btn-add-attachment" class="btn btn-sm btn-secondary">+ 添加附件</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-send" class="btn btn-primary">发送</button>
+        <button class="btn btn-secondary modal-close">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="account-modal" class="modal hidden">
+    <div class="modal-overlay"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="account-modal-title">添加账户</h3>
+        <button class="btn btn-icon modal-close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>邮箱服务商</label>
+          <select id="acct-preset" class="form-control">
+            <option value="">自定义</option>
+            <option value="163">163邮箱</option>
+            <option value="qq">QQ邮箱</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>邮箱地址</label>
+          <input type="email" id="acct-email" class="form-control" placeholder="your@email.com" />
+        </div>
+        <div class="form-group">
+          <label>显示名称</label>
+          <input type="text" id="acct-displayname" class="form-control" placeholder="名称" />
+        </div>
+        <div class="form-group">
+          <label>用户名</label>
+          <input type="text" id="acct-username" class="form-control" placeholder="登录用户名" />
+        </div>
+        <div class="form-group">
+          <label>密码 / 授权码</label>
+          <input type="password" id="acct-password" class="form-control" placeholder="密码或授权码" />
+        </div>
+
+        <div class="form-section-title">接收协议</div>
+        <div class="form-group">
+          <label>协议类型</label>
+          <select id="acct-protocol" class="form-control">
+            <option value="imap">IMAP</option>
+            <option value="pop3">POP3</option>
+          </select>
+        </div>
+        <div id="imap-settings">
+          <div class="form-row">
+            <div class="form-group flex-1">
+              <label>IMAP 服务器</label>
+              <input type="text" id="acct-imap-host" class="form-control" placeholder="imap.example.com" />
+            </div>
+            <div class="form-group" style="width:120px">
+              <label>端口</label>
+              <input type="number" id="acct-imap-port" class="form-control" value="993" />
+            </div>
+            <div class="form-group" style="width:100px">
+              <label>SSL</label>
+              <select id="acct-imap-secure" class="form-control">
+                <option value="1">开启</option>
+                <option value="0">关闭</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div id="pop3-settings" class="hidden">
+          <div class="form-row">
+            <div class="form-group flex-1">
+              <label>POP3 服务器</label>
+              <input type="text" id="acct-pop3-host" class="form-control" placeholder="pop.example.com" />
+            </div>
+            <div class="form-group" style="width:120px">
+              <label>端口</label>
+              <input type="number" id="acct-pop3-port" class="form-control" value="995" />
+            </div>
+            <div class="form-group" style="width:100px">
+              <label>SSL</label>
+              <select id="acct-pop3-secure" class="form-control">
+                <option value="1">开启</option>
+                <option value="0">关闭</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-section-title">发送协议 (SMTP)</div>
+        <div class="form-row">
+          <div class="form-group flex-1">
+            <label>SMTP 服务器</label>
+            <input type="text" id="acct-smtp-host" class="form-control" placeholder="smtp.example.com" />
+          </div>
+          <div class="form-group" style="width:120px">
+            <label>端口</label>
+            <input type="number" id="acct-smtp-port" class="form-control" value="465" />
+          </div>
+          <div class="form-group" style="width:100px">
+            <label>SSL/TLS</label>
+            <select id="acct-smtp-secure" class="form-control">
+              <option value="1">SSL</option>
+              <option value="0">STARTTLS</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-save-account" class="btn btn-primary">保存</button>
+        <button id="btn-delete-account" class="btn btn-danger hidden">删除账户</button>
+        <button class="btn btn-secondary modal-close">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="notification-popup" class="notification-popup hidden">
+    <div class="notification-header">
+      <strong>📬 新邮件</strong>
+      <button class="btn btn-icon btn-xs" id="notification-close">✕</button>
+    </div>
+    <div class="notification-body">
+      <p id="notification-title"></p>
+      <p id="notification-preview" class="notification-preview"></p>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
