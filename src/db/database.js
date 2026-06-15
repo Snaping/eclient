@@ -1,6 +1,5 @@
 const initSqlJs = require('sql.js');
 const path = require('path');
-const { app } = require('electron');
 const fs = require('fs');
 
 class EmailDatabase {
@@ -12,8 +11,11 @@ class EmailDatabase {
 
   async init() {
     const SQL = await initSqlJs();
-    const userDataPath = app.getPath('userData');
-    this.dbPath = path.join(userDataPath, 'eclient.db');
+    const dataDir = path.join(__dirname, '..', '..', 'data');
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
+    this.dbPath = path.join(dataDir, 'eclient.db');
 
     if (fs.existsSync(this.dbPath)) {
       const buffer = fs.readFileSync(this.dbPath);
@@ -118,14 +120,19 @@ class EmailDatabase {
   }
 
   _queryAll(sql, params = []) {
-    const stmt = this.db.prepare(sql);
-    stmt.bind(params);
-    const results = [];
-    while (stmt.step()) {
-      results.push(stmt.getAsObject());
+    try {
+      const stmt = this.db.prepare(sql);
+      stmt.bind(params);
+      const results = [];
+      while (stmt.step()) {
+        results.push(stmt.getAsObject());
+      }
+      stmt.free();
+      return results;
+    } catch (err) {
+      console.error('DB query error:', err, 'SQL:', sql);
+      throw err;
     }
-    stmt.free();
-    return results;
   }
 
   _queryOne(sql, params = []) {
@@ -134,26 +141,35 @@ class EmailDatabase {
   }
 
   _run(sql, params = []) {
-    this.db.run(sql, params);
-    this._scheduleSave();
+    try {
+      this.db.run(sql, params);
+      this._scheduleSave();
+    } catch (err) {
+      console.error('DB run error:', err, 'SQL:', sql);
+      throw err;
+    }
   }
 
   addAccount(account) {
-    this.db.run(`
-      INSERT INTO accounts (email, displayName, protocol, smtpHost, smtpPort, smtpSecure,
-        pop3Host, pop3Port, pop3Secure, imapHost, imapPort, imapSecure, username, password)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `, [
-      account.email, account.displayName, account.protocol,
-      account.smtpHost, account.smtpPort, account.smtpSecure,
-      account.pop3Host, account.pop3Port, account.pop3Secure,
-      account.imapHost, account.imapPort, account.imapSecure,
-      account.username, account.password
-    ]);
+    try {
+      this._run(`
+        INSERT INTO accounts (email, displayName, protocol, smtpHost, smtpPort, smtpSecure,
+          pop3Host, pop3Port, pop3Secure, imapHost, imapPort, imapSecure, username, password)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `, [
+        account.email, account.displayName, account.protocol,
+        account.smtpHost, account.smtpPort, account.smtpSecure,
+        account.pop3Host, account.pop3Port, account.pop3Secure,
+        account.imapHost, account.imapPort, account.imapSecure,
+        account.username, account.password
+      ]);
 
-    const result = this._queryOne('SELECT last_insert_rowid() as id');
-    this._scheduleSave();
-    return result.id;
+      const result = this._queryOne('SELECT last_insert_rowid() as id');
+      return result.id;
+    } catch (err) {
+      console.error('addAccount error:', err);
+      throw new Error(err.message || '保存账户失败');
+    }
   }
 
   updateAccount(account) {
@@ -190,61 +206,65 @@ class EmailDatabase {
   }
 
   saveEmail(email, accountId, folder) {
-    const existing = this._queryOne(
-      'SELECT id FROM emails WHERE messageId = ? AND accountId = ?',
-      [email.messageId, accountId]
-    );
+    try {
+      const existing = this._queryOne(
+        'SELECT id FROM emails WHERE messageId = ? AND accountId = ?',
+        [email.messageId, accountId]
+      );
 
-    if (existing) return existing.id;
+      if (existing) return existing.id;
 
-    this.db.run(`
-      INSERT INTO emails (accountId, messageId, folder, fromAddr, fromName, toAddr, ccAddr, bccAddr,
-        subject, date, textBody, htmlBody, read, starred, uid)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `, [
-      accountId,
-      email.messageId || '',
-      folder || 'inbox',
-      email.from || '',
-      email.fromName || '',
-      email.to || '',
-      email.cc || '',
-      email.bcc || '',
-      email.subject || '(无主题)',
-      email.date || new Date().toISOString(),
-      email.text || '',
-      email.html || '',
-      email.read ? 1 : 0,
-      email.starred ? 1 : 0,
-      email.uid || 0
-    ]);
+      this._run(`
+        INSERT INTO emails (accountId, messageId, folder, fromAddr, fromName, toAddr, ccAddr, bccAddr,
+          subject, date, textBody, htmlBody, read, starred, uid)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `, [
+        accountId,
+        email.messageId || '',
+        folder || 'inbox',
+        email.from || '',
+        email.fromName || '',
+        email.to || '',
+        email.cc || '',
+        email.bcc || '',
+        email.subject || '(无主题)',
+        email.date || new Date().toISOString(),
+        email.text || '',
+        email.html || '',
+        email.read ? 1 : 0,
+        email.starred ? 1 : 0,
+        email.uid || 0
+      ]);
 
-    const result = this._queryOne('SELECT last_insert_rowid() as id');
-    const emailId = result.id;
+      const result = this._queryOne('SELECT last_insert_rowid() as id');
+      const emailId = result.id;
 
-    if (email.attachments && email.attachments.length > 0) {
-      for (const att of email.attachments) {
-        let contentBuf = att.content;
-        if (contentBuf && !Buffer.isBuffer(contentBuf)) {
-          contentBuf = Buffer.from(contentBuf);
+      if (email.attachments && email.attachments.length > 0) {
+        for (const att of email.attachments) {
+          let contentBuf = att.content;
+          if (contentBuf && !Buffer.isBuffer(contentBuf)) {
+            contentBuf = Buffer.from(contentBuf);
+          }
+          this._run(`
+            INSERT INTO attachments (emailId, filename, contentType, size, contentId, content, inline)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+          `, [
+            emailId,
+            att.filename || 'unnamed',
+            att.contentType || 'application/octet-stream',
+            att.size || (contentBuf ? contentBuf.length : 0),
+            att.contentId || '',
+            contentBuf || Buffer.alloc(0),
+            att.inline ? 1 : 0
+          ]);
         }
-        this.db.run(`
-          INSERT INTO attachments (emailId, filename, contentType, size, contentId, content, inline)
-          VALUES (?, ?, ?, ?, ?, ?, ?)
-        `, [
-          emailId,
-          att.filename || 'unnamed',
-          att.contentType || 'application/octet-stream',
-          att.size || (contentBuf ? contentBuf.length : 0),
-          att.contentId || '',
-          contentBuf || Buffer.alloc(0),
-          att.inline ? 1 : 0
-        ]);
       }
-    }
 
-    this._scheduleSave();
-    return emailId;
+      return emailId;
+    } catch (err) {
+      console.error('saveEmail error:', err);
+      throw err;
+    }
   }
 
   getEmails(accountId, folder, page = 1, pageSize = 50) {
@@ -346,7 +366,7 @@ class EmailDatabase {
   }
 
   saveAttachment(attachment) {
-    this.db.run(`
+    this._run(`
       INSERT INTO attachments (emailId, filename, contentType, size, contentId, content, inline)
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `, [
@@ -358,7 +378,6 @@ class EmailDatabase {
       attachment.content,
       attachment.inline
     ]);
-    this._scheduleSave();
   }
 
   getAttachment(id) {

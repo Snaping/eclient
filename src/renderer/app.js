@@ -60,6 +60,12 @@ function bindEvents() {
   $$('.modal-overlay').forEach(el => el.addEventListener('click', closeAllModals));
   $$('.modal-close').forEach(el => el.addEventListener('click', closeAllModals));
 
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeAllModals();
+    }
+  });
+
   $$('#folder-list .nav-item').forEach(el => {
     el.addEventListener('click', () => {
       state.currentFolder = el.dataset.folder;
@@ -91,6 +97,10 @@ function bindEvents() {
     updateFolderCounts();
   });
 
+  window.addEventListener('error', (e) => {
+    console.error('Renderer error:', e.error || e.message);
+  });
+
   window.eclient.onNavigateToInbox((accountId) => {
     state.currentAccountId = accountId;
     state.currentFolder = 'inbox';
@@ -116,24 +126,29 @@ function updateAccountList() {
   state.accounts.forEach(acct => {
     const li = document.createElement('li');
     li.className = `account-item${state.currentAccountId === acct.id ? ' active' : ''}`;
+    li.dataset.id = acct.id;
     li.innerHTML = `
       <span>📧</span>
-      <span class="account-email">${acct.email}</span>
-      <span class="account-edit" data-id="${acct.id}">⚙</span>
+      <span class="account-email">${escapeHtml(acct.email)}</span>
+      <span class="account-edit" data-id="${acct.id}" title="编辑">⚙</span>
     `;
-    li.addEventListener('click', (e) => {
-      if (e.target.classList.contains('account-edit')) {
-        openAccountModal(parseInt(e.target.dataset.id));
-        return;
-      }
+
+    li.querySelector('.account-edit').addEventListener('click', (e) => {
+      e.stopPropagation();
+      openAccountModal(acct.id);
+    });
+
+    li.addEventListener('click', () => {
       state.currentAccountId = acct.id;
       state.currentFolder = 'inbox';
       state.currentPage = 1;
+      state.isSearchMode = false;
       $$('#folder-list .nav-item').forEach(n => n.classList.remove('active'));
       $$('#folder-list .nav-item')[0].classList.add('active');
       updateAccountList();
       loadEmailList();
     });
+
     list.appendChild(li);
   });
 }
@@ -497,6 +512,10 @@ function openAccountModal(editId) {
     $('#acct-pop3-secure').value = '1';
     onProtocolChange();
   }
+
+  setTimeout(() => {
+    $('#acct-email').focus();
+  }, 50);
 }
 
 function onPresetChange() {
@@ -597,20 +616,24 @@ async function deleteAccount() {
   if (!state.editingAccountId) return;
   if (!confirm('确定要删除此账户吗？所有关联的邮件也将被删除。')) return;
 
-  await window.eclient.deleteAccount(state.editingAccountId);
-  await loadAccounts();
+  try {
+    await window.eclient.deleteAccount(state.editingAccountId);
+    await loadAccounts();
 
-  if (state.currentAccountId === state.editingAccountId) {
-    state.currentAccountId = state.accounts.length > 0 ? state.accounts[0].id : null;
-  }
+    if (state.currentAccountId === state.editingAccountId) {
+      state.currentAccountId = state.accounts.length > 0 ? state.accounts[0].id : null;
+    }
 
-  updateAccountList();
-  closeAllModals();
+    updateAccountList();
+    closeAllModals();
 
-  if (state.currentAccountId) {
-    loadEmailList();
-  } else {
-    showEmptyState();
+    if (state.currentAccountId) {
+      loadEmailList();
+    } else {
+      showEmptyState();
+    }
+  } catch (err) {
+    alert('删除账户失败: ' + err.message);
   }
 }
 

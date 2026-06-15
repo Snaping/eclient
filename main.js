@@ -142,90 +142,174 @@ function startAutoSync() {
 }
 
 function setupIpcHandlers() {
-  ipcMain.handle('db:getAccounts', () => db.getAllAccounts());
-  ipcMain.handle('db:getAccount', (_, id) => db.getAccount(id));
-  ipcMain.handle('db:addAccount', (_, account) => db.addAccount(account));
-  ipcMain.handle('db:updateAccount', (_, account) => db.updateAccount(account));
-  ipcMain.handle('db:deleteAccount', (_, id) => {
-    db.deleteAccount(id);
-    if (syncTimers.has(id)) {
-      clearInterval(syncTimers.get(id));
-      syncTimers.delete(id);
-    }
-    if (imapClients.has(id)) {
-      try { imapClients.get(id).logout(); } catch {}
-      imapClients.delete(id);
-    }
-    return true;
+  ipcMain.handle('db:getAccounts', () => {
+    try { return db.getAllAccounts(); }
+    catch (err) { console.error('getAccounts error:', err); throw err; }
   });
 
-  ipcMain.handle('db:getEmails', (_, accountId, folder, page, pageSize) =>
-    db.getEmails(accountId, folder, page, pageSize));
-  ipcMain.handle('db:getEmail', (_, id) => db.getEmail(id));
-  ipcMain.handle('db:deleteEmail', (_, id) => db.deleteEmail(id));
-  ipcMain.handle('db:moveToFolder', (_, id, folder) => db.moveToFolder(id, folder));
-  ipcMain.handle('db:markRead', (_, id, read) => db.markRead(id, read));
-  ipcMain.handle('db:toggleStar', (_, id) => db.toggleStar(id));
-  ipcMain.handle('db:searchEmails', (_, accountId, query, dateFrom, dateTo) =>
-    db.searchEmails(accountId, query, dateFrom, dateTo));
-  ipcMain.handle('db:getFolderCounts', (_, accountId) => db.getFolderCounts(accountId));
-  ipcMain.handle('db:saveAttachment', (_, attachment) => db.saveAttachment(attachment));
-  ipcMain.handle('db:getAttachment', (_, id) => db.getAttachment(id));
+  ipcMain.handle('db:getAccount', (_, id) => {
+    try { return db.getAccount(id); }
+    catch (err) { console.error('getAccount error:', err); throw err; }
+  });
+
+  ipcMain.handle('db:addAccount', (_, account) => {
+    try { return db.addAccount(account); }
+    catch (err) { console.error('addAccount error:', err); throw err; }
+  });
+
+  ipcMain.handle('db:updateAccount', (_, account) => {
+    try { return db.updateAccount(account); }
+    catch (err) { console.error('updateAccount error:', err); throw err; }
+  });
+
+  ipcMain.handle('db:deleteAccount', (_, id) => {
+    try {
+      db.deleteAccount(id);
+      if (syncTimers.has(id)) {
+        clearInterval(syncTimers.get(id));
+        syncTimers.delete(id);
+      }
+      if (imapClients.has(id)) {
+        try { imapClients.get(id).logout(); } catch {}
+        imapClients.delete(id);
+      }
+      return true;
+    } catch (err) { console.error('deleteAccount error:', err); throw err; }
+  });
+
+  ipcMain.handle('db:getEmails', (_, accountId, folder, page, pageSize) => {
+    try { return db.getEmails(accountId, folder, page, pageSize); }
+    catch (err) { console.error('getEmails error:', err); throw err; }
+  });
+
+  ipcMain.handle('db:getEmail', (_, id) => {
+    try { return db.getEmail(id); }
+    catch (err) { console.error('getEmail error:', err); throw err; }
+  });
+
+  ipcMain.handle('db:deleteEmail', (_, id) => {
+    try { return db.deleteEmail(id); }
+    catch (err) { console.error('deleteEmail error:', err); throw err; }
+  });
+
+  ipcMain.handle('db:moveToFolder', (_, id, folder) => {
+    try { return db.moveToFolder(id, folder); }
+    catch (err) { console.error('moveToFolder error:', err); throw err; }
+  });
+
+  ipcMain.handle('db:markRead', (_, id, read) => {
+    try { return db.markRead(id, read); }
+    catch (err) { console.error('markRead error:', err); throw err; }
+  });
+
+  ipcMain.handle('db:toggleStar', (_, id) => {
+    try { return db.toggleStar(id); }
+    catch (err) { console.error('toggleStar error:', err); throw err; }
+  });
+
+  ipcMain.handle('db:searchEmails', (_, accountId, query, dateFrom, dateTo) => {
+    try { return db.searchEmails(accountId, query, dateFrom, dateTo); }
+    catch (err) { console.error('searchEmails error:', err); throw err; }
+  });
+
+  ipcMain.handle('db:getFolderCounts', (_, accountId) => {
+    try { return db.getFolderCounts(accountId); }
+    catch (err) { console.error('getFolderCounts error:', err); throw err; }
+  });
+
+  ipcMain.handle('db:saveAttachment', (_, attachment) => {
+    try { return db.saveAttachment(attachment); }
+    catch (err) { console.error('saveAttachment error:', err); throw err; }
+  });
+
+  ipcMain.handle('db:getAttachment', (_, id) => {
+    try { return db.getAttachment(id); }
+    catch (err) { console.error('getAttachment error:', err); throw err; }
+  });
 
   ipcMain.handle('mail:send', async (_, { accountId, to, cc, bcc, subject, html, attachments }) => {
-    const account = db.getAccount(accountId);
-    if (!account) throw new Error('账户不存在');
-    const smtp = new SmtpClient(account);
-    const result = await smtp.send({ to, cc, bcc, subject, html, attachments });
+    try {
+      const account = db.getAccount(accountId);
+      if (!account) throw new Error('账户不存在');
+      const smtp = new SmtpClient(account);
+      const result = await smtp.send({ to, cc, bcc, subject, html, attachments });
 
-    db.saveEmail({
-      messageId: result.messageId || `<sent-${Date.now()}@eclient>`,
-      from: account.email,
-      fromName: account.displayName || account.email,
-      to: Array.isArray(to) ? to.join(', ') : to,
-      cc: cc ? (Array.isArray(cc) ? cc.join(', ') : cc) : '',
-      bcc: bcc ? (Array.isArray(bcc) ? bcc.join(', ') : bcc) : '',
-      subject,
-      date: new Date().toISOString(),
-      text: html ? html.replace(/<[^>]*>/g, '') : '',
-      html: html || '',
-      attachments: attachments || [],
-      read: 1,
-      starred: 0
-    }, accountId, 'sent');
+      const attachBuffers = (attachments || []).map(a => ({
+        ...a,
+        content: a.content && Array.isArray(a.content) ? Buffer.from(a.content) : a.content
+      }));
 
-    return result;
+      db.saveEmail({
+        messageId: result.messageId || `<sent-${Date.now()}@eclient>`,
+        from: account.email,
+        fromName: account.displayName || account.email,
+        to: Array.isArray(to) ? to.join(', ') : to,
+        cc: cc ? (Array.isArray(cc) ? cc.join(', ') : cc) : '',
+        bcc: bcc ? (Array.isArray(bcc) ? bcc.join(', ') : bcc) : '',
+        subject,
+        date: new Date().toISOString(),
+        text: html ? html.replace(/<[^>]*>/g, '') : '',
+        html: html || '',
+        attachments: attachBuffers,
+        read: 1,
+        starred: 0
+      }, accountId, 'sent');
+
+      return result;
+    } catch (err) {
+      console.error('mail:send error:', err);
+      throw err;
+    }
   });
 
   ipcMain.handle('mail:sync', async (_, accountId) => {
-    if (accountId) {
-      await syncAccount(accountId);
-    } else {
-      await syncAllAccounts();
+    try {
+      if (accountId) {
+        await syncAccount(accountId);
+      } else {
+        await syncAllAccounts();
+      }
+      return true;
+    } catch (err) {
+      console.error('mail:sync error:', err);
+      throw err;
     }
-    return true;
   });
 
   ipcMain.handle('mail:downloadAttachment', async (_, attachmentId, savePath) => {
-    const attachment = db.getAttachment(attachmentId);
-    if (!attachment) throw new Error('附件不存在');
-    const fs = require('fs');
-    fs.writeFileSync(savePath, attachment.content);
-    return true;
+    try {
+      const attachment = db.getAttachment(attachmentId);
+      if (!attachment) throw new Error('附件不存在');
+      const fs = require('fs');
+      fs.writeFileSync(savePath, attachment.content);
+      return true;
+    } catch (err) {
+      console.error('downloadAttachment error:', err);
+      throw err;
+    }
   });
 
   ipcMain.handle('dialog:saveFile', async (_, defaultName) => {
-    const result = await dialog.showSaveDialog(mainWindow, {
-      defaultPath: defaultName,
-      filters: [{ name: '所有文件', extensions: ['*'] }]
-    });
-    return result.filePath;
+    try {
+      const result = await dialog.showSaveDialog(mainWindow, {
+        defaultPath: defaultName,
+        filters: [{ name: '所有文件', extensions: ['*'] }]
+      });
+      return result.filePath;
+    } catch (err) {
+      console.error('saveFile dialog error:', err);
+      throw err;
+    }
   });
 
   ipcMain.handle('app:restartSync', () => {
-    syncTimers.forEach(timer => clearInterval(timer));
-    syncTimers.clear();
-    startAutoSync();
+    try {
+      syncTimers.forEach(timer => clearInterval(timer));
+      syncTimers.clear();
+      startAutoSync();
+    } catch (err) {
+      console.error('restartSync error:', err);
+    }
   });
 
   ipcMain.handle('shell:openExternal', (_, url) => shell.openExternal(url));
@@ -235,7 +319,7 @@ app.whenReady().then(async () => {
   db = new Database();
   await db.init();
 
-  const accountsDir = path.join(app.getPath('userData'), 'attachments');
+  const accountsDir = path.join(__dirname, 'data', 'attachments');
   const fs = require('fs');
   if (!fs.existsSync(accountsDir)) fs.mkdirSync(accountsDir, { recursive: true });
 
@@ -243,6 +327,14 @@ app.whenReady().then(async () => {
   createTray();
   setupIpcHandlers();
   startAutoSync();
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught Exception:', err);
+});
+
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('Unhandled Rejection at:', promise, 'reason:', reason);
 });
 
 app.on('window-all-closed', () => {
